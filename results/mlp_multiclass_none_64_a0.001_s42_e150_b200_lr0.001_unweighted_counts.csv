@@ -1,0 +1,11 @@
+category,train,val
+Analysis,355,89
+Backdoor,342,85
+DoS,848,212
+Exploits,4421,1105
+Fuzzers,3598,899
+Generic,931,233
+Normal,11559,2890
+Reconnaissance,1675,419
+Shellcode,243,61
+Worms,28,7

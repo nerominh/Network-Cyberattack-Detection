@@ -1,0 +1,99 @@
+{
+  "config": {
+    "layers": [
+      64
+    ],
+    "transformation": "none",
+    "alpha": 0.001,
+    "seed": 42,
+    "epochs": 150,
+    "batch_size": 200,
+    "learning_rate": 0.001,
+    "balanced": false
+  },
+  "target": "attack_cat",
+  "class_mapping": {
+    "0": "Analysis",
+    "1": "Backdoor",
+    "2": "DoS",
+    "3": "Exploits",
+    "4": "Fuzzers",
+    "5": "Generic",
+    "6": "Normal",
+    "7": "Reconnaissance",
+    "8": "Shellcode",
+    "9": "Worms"
+  },
+  "split_audit": {
+    "train_duplicate_feature_rows": 699,
+    "val_duplicate_feature_rows": 52,
+    "shared_feature_vectors": 286,
+    "train_rows_with_shared_features": 450,
+    "val_rows_with_shared_features": 321,
+    "shared_vectors_with_multiple_categories": 286,
+    "all_vectors_with_multiple_categories": 690
+  },
+  "excluded_columns": [
+    "id",
+    "label",
+    "attack_cat",
+    "is_ftp_login"
+  ],
+  "input_columns": [
+    "dur",
+    "proto",
+    "service",
+    "state",
+    "spkts",
+    "dpkts",
+    "sbytes",
+    "dbytes",
+    "rate",
+    "sttl",
+    "dttl",
+    "sload",
+    "dload",
+    "sloss",
+    "dloss",
+    "sinpkt",
+    "dinpkt",
+    "sjit",
+    "djit",
+    "swin",
+    "stcpb",
+    "dtcpb",
+    "dwin",
+    "tcprtt",
+    "synack",
+    "ackdat",
+    "smean",
+    "dmean",
+    "trans_depth",
+    "response_body_len",
+    "ct_srv_src",
+    "ct_state_ttl",
+    "ct_dst_ltm",
+    "ct_src_dport_ltm",
+    "ct_dst_sport_ltm",
+    "ct_dst_src_ltm",
+    "ct_ftp_cmd",
+    "ct_flw_http_mthd",
+    "ct_src_ltm",
+    "ct_srv_dst",
+    "is_sm_ips_ports"
+  ],
+  "test_loaded": false,
+  "selection": "earliest maximum validation macro-F1 over fixed epoch budget",
+  "loss": "softmax cross-entropy; L2 during training, curves exclude L2",
+  "preprocessing_caveat": "Fixed category/skew decisions came from EDA on the full original training file, including validation rows; no new transformation is fitted on validation.",
+  "split_sha256": {
+    "train": "2194ca9b82c1c4413212d6a50a7a0f249df11c46a0463f1c6588505c66495458",
+    "val": "4200f755ce76db4fe6a75e223d0e127813a8ef927bb1ddfb078d0afee43f86b8"
+  },
+  "versions": {
+    "python": "3.14.7",
+    "sklearn": "1.9.1",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1"
+  }
+}
