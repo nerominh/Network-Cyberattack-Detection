@@ -8,6 +8,7 @@ import argparse
 from copy import deepcopy
 from dataclasses import asdict, dataclass
 import hashlib
+from io import StringIO
 import json
 from pathlib import Path
 import platform
@@ -89,6 +90,67 @@ class FinalExperiment(BetaExperiment):
 
 
 FINAL_CONFIG = FinalExperiment()
+
+
+TABLE_INDEX = {
+    "history": "epoch", "counts": "category", "weights": "category",
+    "train_report": "category", "val_report": "category",
+    "confusion_raw": "true", "confusion_normalized": "true",
+    "confusions": None, "predictions": None,
+}
+
+
+def save_result_tables(summary, tables, results_dir, run_id):
+    """Save one run summary and lossless, long-format numeric/detail tables."""
+    results_dir = Path(results_dir)
+    results_dir.mkdir(parents=True, exist_ok=True)
+    summary = summary.copy()
+    summary["run_id"] = run_id
+    records = []
+    for name, table in tables.items():
+        if name not in TABLE_INDEX or not table.index.is_unique or not table.columns.is_unique:
+            raise ValueError(f"Invalid result table: {name}")
+        for row in table.index:
+            for column in table.columns:
+                # Access the column directly: iterrows can coerce integer values to float.
+                records.append((run_id, name, str(row), str(column), str(table.at[row, column])))
+    details = pd.DataFrame(records, columns=["run_id", "table", "row", "column", "value"])
+    summary_path = results_dir / f"{run_id}_summary.csv"
+    details_path = results_dir / f"{run_id}_details.csv"
+    summary.to_csv(summary_path, index=False)
+    details.to_csv(details_path, index=False)
+    return summary_path, details_path
+
+
+def load_results(config=FINAL_CONFIG, results_dir=None):
+    """Load the two CSVs and reject mixed or duplicate run/table records."""
+    results_dir = Path(results_dir or ROOT / "results")
+    summary = pd.read_csv(results_dir / f"{config.name}_summary.csv", float_precision="round_trip")
+    details = pd.read_csv(results_dir / f"{config.name}_details.csv", dtype=str, keep_default_na=False)
+    if (len(summary) != 1 or summary.run_id.tolist() != [config.name]
+            or set(details.run_id) != {config.name}
+            or details.duplicated(["table", "row", "column"]).any()):
+        raise ValueError("Results must contain exactly one matching run and unique table cells")
+    return summary, details
+
+
+def result_table(details, name):
+    """Reconstruct an original wide table, retaining row/column order and precision."""
+    if name not in TABLE_INDEX:
+        raise ValueError(f"Unknown result table: {name}")
+    cells = details.loc[details.table == name]
+    if cells.empty:
+        raise ValueError(f"Missing result table: {name}")
+    rows, columns = cells.row.unique(), cells.column.unique()
+    if len(cells) != len(rows) * len(columns):
+        raise ValueError(f"Incomplete result table: {name}")
+    wide = cells.pivot(index="row", columns="column", values="value").reindex(index=rows, columns=columns)
+    wide.index.name = TABLE_INDEX[name] or "row"
+    wide.columns.name = None
+    # Use the round-trip CSV parser for exact reconstruction of stored floats.
+    reconstructed = pd.read_csv(StringIO(wide.to_csv()), index_col=0, float_precision="round_trip")
+    reconstructed.index.name = TABLE_INDEX[name]
+    return reconstructed
 
 
 def confusion_figure_name(split, kind, run_name=None):
@@ -319,7 +381,6 @@ def run_experiment(config=Experiment(), results_dir=None, figures_dir=None, prep
         raise ValueError("Target encoding round trip failed")
     counts = pd.DataFrame({"train": cat_train.value_counts(), "val": cat_val.value_counts()}).reindex(names)
     counts.index.name = "category"
-    counts.to_csv(results_dir / f"{config.name}_counts.csv")
     audit = split_audit(X_train, cat_train, X_val, cat_val)
     print(counts.to_string(), "\nSplit audit:", audit, flush=True)
     started = time.perf_counter()
@@ -336,22 +397,21 @@ def run_experiment(config=Experiment(), results_dir=None, figures_dir=None, prep
         row.update({f"{split}_{k}": v for k, v in score(target, probabilities, classes).items()})
     pred = val_p.argmax(axis=1)
     row["val_normal_false_alarm_rate"] = float(np.mean(pred[y_val == names.index("Normal")] != names.index("Normal")))
-    pd.DataFrame([row]).to_csv(results_dir / f"{config.name}.csv", index=False)
-    history.to_csv(results_dir / f"{config.name}_history.csv", index=False)
-    reports = []
+    tables = {"history": history.set_index("epoch"), "counts": counts}
+    reports = {}
     for split, target, probabilities in [("train", y_train, train_p), ("val", y_val, val_p)]:
         report_dict = classification_report(target, probabilities.argmax(axis=1),
                     labels=classes, target_names=names, output_dict=True, zero_division=0)
         report_dict.pop("accuracy", None)  # Overall accuracy is in the summary, not a class row.
         report = pd.DataFrame(report_dict).T
         report.index.name = "category"
-        report.to_csv(results_dir / f"{config.name}_{split}_report.csv")
-        reports.append(report)
+        tables[f"{split}_report"] = report
+        reports[split] = report
     cm = confusion_matrix(y_val, pred, labels=classes)
     normalized = cm / cm.sum(axis=1, keepdims=True)
     for matrix, suffix in [(cm, "raw"), (normalized, "normalized")]:
-        pd.DataFrame(matrix, index=pd.Index(names, name="true"), columns=names).to_csv(
-            results_dir / f"{config.name}_confusion_{suffix}.csv")
+        tables[f"confusion_{suffix}"] = pd.DataFrame(
+            matrix, index=pd.Index(names, name="true"), columns=names)
     confusions = pd.DataFrame([
         {"true": names[i], "predicted": names[j], "count": int(cm[i, j]),
          "share_of_true_class": normalized[i, j]}
@@ -359,11 +419,17 @@ def run_experiment(config=Experiment(), results_dir=None, figures_dir=None, prep
     ], columns=["true", "predicted", "count", "share_of_true_class"]).sort_values(
         "count", ascending=False)
     if save_diagnostics:
-        confusions.to_csv(results_dir / f"{config.name}_confusions.csv", index=False)
-        pd.DataFrame({"row_id": ids[1], "true": cat_val,
+        tables["confusions"] = confusions.reset_index(drop=True)
+        tables["predictions"] = pd.DataFrame({"row_id": ids[1], "true": cat_val,
                       "predicted": encoder.inverse_transform(pred),
-                      **{f"p_{name}": val_p[:, i] for i, name in enumerate(names)}}).to_csv(
-                          results_dir / f"{config.name}_predictions.csv", index=False)
+                      **{f"p_{name}": val_p[:, i] for i, name in enumerate(names)}})
+    beta = getattr(config, "weight_beta", 1.0 if config.balanced else 0.0)
+    sample_weights = training_sample_weights(y_train, beta)
+    tables["weights"] = pd.DataFrame({
+        "training_count": np.bincount(y_train), "beta": beta,
+        "normalized_class_weight": [sample_weights[y_train == k][0] for k in classes],
+    }, index=pd.Index(names, name="category"))
+    summary_path, details_path = save_result_tables(pd.DataFrame([row]), tables, results_dir, config.name)
     model_dir = DATA / "models"
     model_dir.mkdir(parents=True, exist_ok=True)
     joblib.dump({"pipeline": pipeline, "target_encoder": encoder, "config": asdict(config)},
@@ -382,7 +448,10 @@ def run_experiment(config=Experiment(), results_dir=None, figures_dir=None, prep
                     "selected_checkpoint_epoch": best_epoch,
                     "validation_metrics_unweighted": True},
                 "checkpoint_sha256": hashlib.sha256((model_dir / f"{config.name}.joblib").read_bytes()).hexdigest(),
-                "history_sha256": hashlib.sha256((results_dir / f"{config.name}_history.csv").read_bytes()).hexdigest()}
+                "history_sha256": hashlib.sha256(history.to_csv(index=False).encode()).hexdigest(),
+                "history_sha256_definition": "SHA-256 of reconstructed history.reset_index().to_csv(index=False), UTF-8",
+                "artifacts": {"summary": summary_path.name, "details": details_path.name},
+                "details_sha256": hashlib.sha256(details_path.read_bytes()).hexdigest()}
     if getattr(config, "weight_beta", None) is not None:
         metadata["weight_definition"] = "(N / (K * training_class_count)) ** beta; normalize training sample weights to mean 1"
         metadata["training_record"].update(
@@ -391,7 +460,7 @@ def run_experiment(config=Experiment(), results_dir=None, figures_dir=None, prep
     (results_dir / f"{config.name}_metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     save_figures(history, best_epoch, cm, normalized, names, figures_dir, config.name)
     print("\nSelected checkpoint:", json.dumps(row, indent=2))
-    print("\nValidation report:\n", reports[1].round(4).to_string())
+    print("\nValidation report:\n", reports["val"].round(4).to_string())
     print("\nLargest directed confusions:\n", confusions.head(10).to_string(index=False))
     return pipeline, encoder, pd.DataFrame([row]), history
 
@@ -407,14 +476,6 @@ def train_final():
     result = run_experiment(FINAL_CONFIG)
     pipeline, encoder, summary, history = result
     assert len(history) == FINAL_CONFIG.epochs
-    results = ROOT / "results"
-    counts = pd.read_csv(results / f"{FINAL_CONFIG.name}_counts.csv")
-    raw = (counts.train.sum() / (len(counts) * counts.train)) ** FINAL_CONFIG.weight_beta
-    normalizer = np.average(raw, weights=counts.train)
-    counts.assign(beta=FINAL_CONFIG.weight_beta, normalized_class_weight=raw / normalizer)[
-        ["category", "train", "beta", "normalized_class_weight"]
-    ].rename(columns={"train": "training_count"}).to_csv(
-        results / f"{FINAL_CONFIG.name}_weights.csv", index=False)
     return result
 
 
@@ -426,7 +487,7 @@ def main():
     if args.retrain:
         train_final()
     else:
-        print(pd.read_csv(ROOT / "results" / f"{FINAL_CONFIG.name}.csv").T.to_string(header=False))
+        print(load_results()[0].T.to_string(header=False))
 
 
 if __name__ == "__main__":

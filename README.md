@@ -83,12 +83,9 @@ accuracy is **80.28% training / 78.18% validation**, with validation macro-F1
 | `src/multiclass.py` → `src/preprocessing.py` | Consolidated experiment/final configurations, beta weights, training, checkpoint selection, model loading and CLI; shared preprocessing stays separate. |
 | `data/processed/train.csv`, `val.csv` | Authoritative saved 24,000/6,000-row splits; SHA-256 references are in metadata. Do not resample for reproduction. |
 | `data/models/<run>.joblib` | Selected fitted preprocessing/MLP pipeline, target encoder and configuration; required for reporting without retraining. |
-| `results/<run>_metadata.json` | Configuration, target mapping, predictor order, split/checkpoint/history hashes, library versions and selection rule. Sole metadata record. |
-| `results/<run>.csv` | One unique run-level summary, identified by `<run>`; parameter values, seed, selected epoch, runtime and train/validation metrics. |
-| `results/<run>_history.csv` | Complete 200-row epoch history; keep separate from run-level summaries. |
-| `results/<run>_{train,val}_report.csv` | Per-class precision, recall, F1 and support; keep separate from run-level summaries. |
-| `results/<run>_{counts,weights}.csv` | Train/validation class counts and training-only beta-0.5 weights normalized across training samples to mean 1. |
-| `results/<run>_confusion_{raw,normalized}.csv` | Validation matrices in target-encoder order. Training matrices and directed-error tables are recomputed in the notebook. |
+| `results/<run>_metadata.json` | Configuration, target mapping, predictor order, split/checkpoint/details hashes, a reconstructed-history hash, library versions and selection rule. Sole metadata record. |
+| `results/<run>_summary.csv` | One unique run-level summary with explicit `run_id`, configuration, seed, selected epoch, runtime and train/validation metrics. |
+| `results/<run>_details.csv` | Lossless long-format tables: `history` (all 200 epochs), `train_report`, `val_report`, `counts`, `weights`, `confusion_raw` and `confusion_normalized`. Validation matrices are saved; training matrices are recomputed from the checkpoint. Use `load_results()` then `result_table(details, "history")` to reconstruct a wide table. |
 | `figures/history_<run>.png` | Learning curves with selected checkpoint marked. |
 | `figures/confusion_mlp_multiclass_{training,validation}_{raw,normalized}.png` | Four distinct training/validation matrix figures with short names, regenerated from the selected checkpoint. Other experiments keep run-specific names to avoid replacing these figures. |
 | `results/<run>_findings.md` | Retained interpretation, metrics and earlier cleanup provenance. |
@@ -109,16 +106,20 @@ Raw datasets and `notebook/preprocessing.ipynb` remain as split provenance; the
 saved split hashes are authoritative. Raw/processed data and the model bundle
 are ignored local files, so a Git checkout alone does not include them.
 
-Cleanup audit: only one multiclass run-level summary remains, with no duplicate
-rows or compatible historical summaries to merge. Histories and per-class tables
-were retained separately. The two audit JSONs, per-row predictions and derived
-error-table exports were removed in earlier cleanup, not this pass; optional
-exports remain disabled by default. No additional experiment artifacts were
-confirmed redundant. Three generated `src/__pycache__/multiclass*.pyc` files were
-removed; imports may regenerate them. No archive directory was created.
-Unrelated LR/SVM results, EDA figures, download staging files, datasets, shared
-utilities, and pre-existing working-tree changes were retained. Alternative
-transformation helpers in the trainer remain source code, not disposable results.
+CSV consolidation: the eight original final-run CSVs were verified cell-for-cell
+against two retained CSVs before removal. Details columns are
+`run_id,table,row,column,value`; row/column keys preserve each table's ordering.
+History uses epoch row keys, class tables use category keys, and confusion tables
+use true-category row keys and predicted-category column keys. Values retain their
+original precision. Training and validation reports and epoch histories remain
+logically separate tables; they are not mixed into run-level summary rows.
+Metadata records original CSV hashes, table schemas, the details-file hash, and
+the SHA-256 of `result_table(details, "history").reset_index().to_csv(index=False)`.
+
+Raw data, binary MLP/LR/SVM results and existing user changes are outside this
+consolidation. The trainer writes the two-file format for future runs; optional
+per-row diagnostics, when requested, are stored as additional details tables.
+No retraining or test evaluation is needed to migrate saved results.
 
 The former `multiclass_beta.py` and `multiclass_final.py` definitions now live in
 `src/multiclass.py`; imports use this single module. Run identifiers and saved
