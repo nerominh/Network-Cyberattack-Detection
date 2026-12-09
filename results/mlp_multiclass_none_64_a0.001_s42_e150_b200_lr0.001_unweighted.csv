@@ -1,2 +1,0 @@
-model,layers,transformation,alpha,seed,epochs,batch_size,learning_rate,balanced,best_epoch,fit_and_score_time_s,input_features,classes,train_loss,train_accuracy,train_macro_f1,train_weighted_f1,val_loss,val_accuracy,val_macro_f1,val_weighted_f1,val_normal_false_alarm_rate
-MLP_multiclass,"(64,)",none,0.001,42,150,200,0.001,False,143,6.12,73,10,0.45107865959391547,0.8134166666666667,0.5838554903155415,0.8131811327049134,0.5369556785917942,0.7868333333333334,0.5225069833074544,0.7850263523966499,0.07993079584775087

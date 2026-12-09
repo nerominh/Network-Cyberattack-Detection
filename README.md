@@ -40,86 +40,86 @@ Check row counts rather than trusting downloaded filenames; the notebook notes
 that some downloads have these names swapped. The CSVs and `.venv` are not
 committed. `requirements.txt` records the package versions used for this setup.
 
-## Multiclass attack-category MLP
+## Retained final multiclass MLP
 
-The binary notebooks and shared preprocessing remain unchanged. The new
-`notebook/mlp_multiclass.ipynb` runs a one-hidden-layer baseline and displays the
-saved class counts, loss curves, classification reports and confusion matrices.
-The target is `attack_cat`: **Normal plus all nine available attack categories**.
+`notebook/mlp_multiclass.ipynb` displays the sole retained MLP run. Its configuration
+is **73 → 64 → 10**, original features (no ratios), ReLU/softmax, Adam, learning
+rate 0.001, L2 alpha 0.001, mean-1 training-only class weights with beta 0.5,
+batch size 200, seed 42 and 200 epochs. The target is `attack_cat`, including Normal
+and all nine attack types. Epoch 167 is the saved maximum-validation-macro-F1
+checkpoint. The test set has not been evaluated.
 
-From the repository root:
+The notebook verifies the saved checkpoint and recomputes metrics/figures without
+training. It defines an executable reproduction recipe but does not call it. Training code
+is retained in `src/multiclass.py`, using the shared trainer, beta weights
+and preprocessing. From the repository root:
 
 ```sh
+# Show saved metrics without training
 .venv/bin/python -m src.multiclass
-.venv/bin/python -m unittest discover -s tests -v
+# Explicitly retrain the chosen run, replacing its matching artifacts
+.venv/bin/python -m src.multiclass --retrain
 ```
 
-The baseline is `73 → 64 → 10`, ReLU/softmax, Adam, learning rate 0.001,
-batch size 200, alpha 0.001, seed 42, and a fixed **150-epoch budget**. Each epoch
-uses the full saved training split. The earliest checkpoint attaining the highest
-validation macro-F1 is retained. Curves show post-epoch **unpenalized cross-entropy**
-on both full splits; training also uses L2 regularization. This explicit epoch
-loop preserves Adam state and avoids sklearn's accuracy-based internal early
-stopping. Validation selects the checkpoint, so reported validation scores are
-selection estimates, not an independent final assessment. No test file is loaded.
+Retained results use prefix
+`mlp_multiclass_final_none_64_a0.001_s42_e200_b200_lr0.001_balanced_beta0.5`.
+The fitted pipeline and target encoder are in the matching joblib file under
+ignored `data/models/`. Other MLP training notebooks/results/comparisons have
+been removed; logistic-regression/SVM work and EDA/preprocessing remain.
+The saved splits retain known ambiguous cross-split inputs, and validation was
+used for model selection; these scores are not independent deployment estimates.
 
-`load_split()` already returns `(X, binary_label, attack_cat)`. The runner uses the
-third value as target, fits its label encoder on training categories only, and
-checks its round trip and probability-column ordering. It rejects extra input
-columns, missing data, misaligned indices, target/label disagreements and row-ID
-overlap. Inputs are restricted to the 41 explicitly listed shared predictors:
-`id`, `label`, `attack_cat`, `is_ftp_login` and any unexpected derived columns are
-excluded/rejected. The binary label is used only for an integrity check.
+### Multiclass artifact index
 
-Results are separate from the binary result files: `results/mlp_multiclass_*` holds
-summary metrics, epoch history, train/validation class reports, counts, validation
-predictions, confusion matrices and metadata (including split hashes, library
-versions and overlap audit). Plots go to `figures/`. A fitted pipeline and target
-encoder are saved together under ignored `data/models/`; load only trusted joblib
-files. Decode its integer predictions with `target_encoder.inverse_transform()`.
-See [the baseline findings](results/mlp_multiclass_baseline.md).
+Below, `<run>` means the retained prefix above. Identity is checked against
+`FinalExperiment`, the checkpoint's embedded configuration, metadata hashes,
+and the selected history row—not modification dates. Selected-checkpoint
+accuracy is **80.28% training / 78.18% validation**, with validation macro-F1
+**0.5483**. All 200 epochs remain recorded; the checkpoint is epoch 167.
 
-### Controlled comparisons
+| Location | Contents and dependency |
+|---|---|
+| `notebook/mlp_multiclass.ipynb` | Executable checkpoint checks, reports, learning curves, training/validation confusion matrices. Running normally does not train. |
+| `src/multiclass.py` → `src/preprocessing.py` | Consolidated experiment/final configurations, beta weights, training, checkpoint selection, model loading and CLI; shared preprocessing stays separate. |
+| `data/processed/train.csv`, `val.csv` | Authoritative saved 24,000/6,000-row splits; SHA-256 references are in metadata. Do not resample for reproduction. |
+| `data/models/<run>.joblib` | Selected fitted preprocessing/MLP pipeline, target encoder and configuration; required for reporting without retraining. |
+| `results/<run>_metadata.json` | Configuration, target mapping, predictor order, split/checkpoint/history hashes, library versions and selection rule. Sole metadata record. |
+| `results/<run>.csv` | One unique run-level summary, identified by `<run>`; parameter values, seed, selected epoch, runtime and train/validation metrics. |
+| `results/<run>_history.csv` | Complete 200-row epoch history; keep separate from run-level summaries. |
+| `results/<run>_{train,val}_report.csv` | Per-class precision, recall, F1 and support; keep separate from run-level summaries. |
+| `results/<run>_{counts,weights}.csv` | Train/validation class counts and training-only beta-0.5 weights normalized across training samples to mean 1. |
+| `results/<run>_confusion_{raw,normalized}.csv` | Validation matrices in target-encoder order. Training matrices and directed-error tables are recomputed in the notebook. |
+| `figures/history_<run>.png` | Learning curves with selected checkpoint marked. |
+| `figures/confusion_mlp_multiclass_{training,validation}_{raw,normalized}.png` | Four distinct training/validation matrix figures with short names, regenerated from the selected checkpoint. Other experiments keep run-specific names to avoid replacing these figures. |
+| `results/<run>_findings.md` | Retained interpretation, metrics and earlier cleanup provenance. |
 
-Use the same saved splits, seed, alpha, batch size, learning rate and epoch budget
-for the first comparison. Each command changes only the specified factor:
+Metric definitions: accuracy is fraction correct; macro-F1 averages over ten
+categories equally; weighted-F1 uses class support. All recorded split metrics
+are unweighted, and recorded cross-entropy excludes both L2 and training sample
+weights. Training optimizes weighted cross-entropy with sklearn L2. Normal false
+alarm rate is the fraction of true Normal rows predicted as any attack.
 
-```sh
-# Same 73 inputs, more hidden layers
-.venv/bin/python -m src.multiclass --layers 64 32
-.venv/bin/python -m src.multiclass --layers 64 32 16
+To reproduce the **reports and figures**, select `.venv/bin/python` as the notebook
+kernel and run its cells in order. The training recipe is defined but not called.
+To deliberately **retrain**, use the `--retrain` command above (it replaces this
+run's artifacts), then rerun the notebook to recreate its full figure set.
+`requirements.txt` and metadata record the software environment. The notebook imports `train_final()` as its explicit reproduction entry point;
+this function also exports the training weights.
+Raw datasets and `notebook/preprocessing.ipynb` remain as split provenance; the
+saved split hashes are authoritative. Raw/processed data and the model bundle
+are ignored local files, so a Git checkout alone does not include them.
 
-# Same one-layer network, alternative input representations
-.venv/bin/python -m src.multiclass --transformation ratios
-.venv/bin/python -m src.multiclass --transformation pca95
+Cleanup audit: only one multiclass run-level summary remains, with no duplicate
+rows or compatible historical summaries to merge. Histories and per-class tables
+were retained separately. The two audit JSONs, per-row predictions and derived
+error-table exports were removed in earlier cleanup, not this pass; optional
+exports remain disabled by default. No additional experiment artifacts were
+confirmed redundant. Three generated `src/__pycache__/multiclass*.pyc` files were
+removed; imports may regenerate them. No archive directory was created.
+Unrelated LR/SVM results, EDA figures, download staging files, datasets, shared
+utilities, and pre-existing working-tree changes were retained. Alternative
+transformation helpers in the trainer remain source code, not disposable results.
 
-# Separate imbalance experiment; weights calculated from training targets only
-.venv/bin/python -m src.multiclass --balanced
-```
-
-`none` uses only shared preprocessing. `ratios` appends three standardized raw-flow
-measurements: destination byte share, destination packet share, and a no-return-
-packet indicator (76 total inputs). `pca95` applies full-SVD PCA retaining 95% of
-variance **after all 73 shared outputs**, including categorical indicators; it
-may lose rare-class information and makes feature interpretation harder. It is
-not numeric-only PCA. Both alternatives are implemented but not included in the
-baseline run. All fitted transforms see training data only. Architecture width
-and depth change parameter count, so these are architecture comparisons, not
-strict equal-capacity depth experiments.
-
-Every configuration receives one 150-epoch run and the same checkpoint-selection
-rule by default. Do not give promising candidates larger tuning budgets silently.
-Repeat the same candidate set at seeds 42, 43 and 44 before drawing conclusions;
-select on macro-F1 with per-class recall and Normal false alarms as guardrails.
-Use the same alpha grid for every candidate if regularization tuning is added.
-After freezing the full selection procedure, use the test set for final reporting
-in a separate, explicitly requested evaluation; the runner intentionally has no
-`--test` option.
-
-The existing splits contain ambiguous, identical feature vectors across train and
-validation; the runner audits and reports them without changing shared data.
-Also, the fixed category lists and skew decisions came from the EDA on the whole
-original training file, including rows later assigned to validation. Reusing them
-preserves project comparability but does not constitute a completely independent
-preprocessing-design holdout. A stricter follow-up should group identical inputs
-before splitting and derive preprocessing choices inside training folds.
+The former `multiclass_beta.py` and `multiclass_final.py` definitions now live in
+`src/multiclass.py`; imports use this single module. Run identifiers and saved
+checkpoint/history/result filenames remain unchanged.

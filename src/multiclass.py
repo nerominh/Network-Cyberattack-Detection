@@ -1,6 +1,7 @@
 """Reproducible attack_cat experiments; existing binary modules are unchanged.
 
-Run from the repository root: .venv/bin/python -m src.multiclass
+Show saved results: .venv/bin/python -m src.multiclass
+Explicitly retrain the selected run: .venv/bin/python -m src.multiclass --retrain
 Only saved train/val splits are read. The test set is never loaded here.
 """
 import argparse
@@ -58,6 +59,47 @@ class Experiment:
         return (f"mlp_multiclass_{self.transformation}_{layers}_a{self.alpha:g}"
                 f"_s{self.seed}_e{self.epochs}_b{self.batch_size}"
                 f"_lr{self.learning_rate:g}_{'balanced' if self.balanced else 'unweighted'}")
+
+
+@dataclass(frozen=True)
+class BetaExperiment(Experiment):
+    epochs: int = 200
+    balanced: bool = True
+    weight_beta: float = 1.0
+
+    def __post_init__(self):
+        super().__post_init__()
+        if self.weight_beta not in (0, 0.5, 1):
+            raise ValueError("This study supports beta=0, 0.5 or 1")
+        if self.balanced != (self.weight_beta > 0):
+            raise ValueError("balanced must indicate whether beta is positive")
+
+    @property
+    def name(self):
+        return super().name + f"_beta{self.weight_beta:g}_weight_study"
+
+
+@dataclass(frozen=True)
+class FinalExperiment(BetaExperiment):
+    weight_beta: float = 0.5
+
+    @property
+    def name(self):
+        return super().name.replace("mlp_multiclass_", "mlp_multiclass_final_", 1).removesuffix("_weight_study")
+
+
+FINAL_CONFIG = FinalExperiment()
+
+
+def confusion_figure_name(split, kind, run_name=None):
+    """Short stable names for the selected run; unique names for other experiments."""
+    split_names = {"train": "training", "val": "validation"}
+    if split not in split_names or kind not in ("raw", "normalized"):
+        raise ValueError("Expected train/val and raw/normalized")
+    if run_name is None or run_name == FINAL_CONFIG.name:
+        return f"confusion_mlp_multiclass_{split_names[split]}_{kind}.png"
+    split_tag = "train_" if split == "train" else ""
+    return f"confusion_{run_name}_{split_tag}{kind}.png"
 
 
 def validate_data(X, binary, target):
@@ -133,7 +175,43 @@ def score(y, probabilities, classes):
     }
 
 
-def fit_epochs(X_train, y_train, X_val, y_val, config):
+def training_sample_weights(y, beta):
+    """Training-only inverse-frequency weights, normalized across samples."""
+    y = np.asarray(y)
+    if (y.ndim != 1 or not len(y) or not np.issubdtype(y.dtype, np.integer)
+            or not np.isfinite(beta) or beta < 0):
+        raise ValueError("Expected encoded training labels and nonnegative finite beta")
+    classes = np.unique(y)
+    if not np.array_equal(classes, np.arange(len(classes))):
+        raise ValueError("Training labels must be contiguous integers starting at zero")
+    counts = np.bincount(y)
+    weights = (len(y) / (len(classes) * counts[y])) ** beta
+    return weights / weights.mean()
+
+
+@dataclass(frozen=True)
+class PreparedFeatures:
+    """Checked, training-fitted matrices for repeated identical representations."""
+    transformation: str
+    features: object
+    train_frame: pd.DataFrame
+    val_frame: pd.DataFrame
+    train_matrix: np.ndarray
+    val_matrix: np.ndarray
+
+
+def prepare_features(X_train, X_val, transformation="none"):
+    """All current feature transformations are unsupervised; fit on train only."""
+    features = build_features(transformation)
+    A = features.fit_transform(X_train)
+    B = features.transform(X_val)
+    A.setflags(write=False)
+    B.setflags(write=False)
+    return PreparedFeatures(transformation, features, X_train.copy(deep=True),
+                            X_val.copy(deep=True), A, B)
+
+
+def fit_epochs(X_train, y_train, X_val, y_val, config, prepared=None):
     """Equal epoch budgets; retain earliest checkpoint with maximum val macro-F1.
 
     partial_fit performs one epoch while preserving Adam's optimizer state.
@@ -145,9 +223,19 @@ def fit_epochs(X_train, y_train, X_val, y_val, config):
         raise ValueError("Expected contiguous encoded multiclass training targets")
     if not np.isin(y_val, classes).all():
         raise ValueError("Validation contains an unseen target")
-    features = build_features(config.transformation)
-    A = features.fit_transform(X_train, y_train)
-    B = features.transform(X_val)
+    if prepared is None:
+        features = build_features(config.transformation)
+        A = features.fit_transform(X_train, y_train)
+        B = features.transform(X_val)
+    else:
+        if (prepared.transformation != config.transformation
+                or not X_train.equals(prepared.train_frame)
+                or not X_val.equals(prepared.val_frame)
+                or not X_train.index.equals(prepared.train_frame.index)
+                or not X_val.index.equals(prepared.val_frame.index)):
+            raise ValueError("Cached features do not match the requested data/transformation")
+        features = deepcopy(prepared.features)
+        A, B = prepared.train_matrix, prepared.val_matrix
     if not np.isfinite(A).all() or not np.isfinite(B).all() or A.shape[1] != B.shape[1]:
         raise ValueError("Invalid transformed feature matrices")
     mlp = MLPClassifier(hidden_layer_sizes=config.layers, activation="relu", solver="adam",
@@ -155,7 +243,10 @@ def fit_epochs(X_train, y_train, X_val, y_val, config):
                         learning_rate_init=config.learning_rate, early_stopping=False,
                         random_state=config.seed, shuffle=True)
     weights = None
-    if config.balanced:
+    beta = getattr(config, "weight_beta", None)
+    if beta is not None:
+        weights = training_sample_weights(y_train, beta)
+    elif config.balanced:
         counts = np.bincount(y_train)
         weights = len(y_train) / (len(classes) * counts[y_train])
     history, best, best_epoch, best_score = [], None, None, -np.inf
@@ -198,11 +289,13 @@ def save_figures(history, best_epoch, cm, normalized, names, fig_dir, name):
             ax=ax, cmap="Blues", values_format=fmt, xticks_rotation=60, colorbar=False)
         ax.set_title(f"Validation confusion: {suffix}")
         fig.tight_layout()
-        fig.savefig(fig_dir / f"confusion_{name}_{suffix}.png", dpi=150)
+        fig.savefig(fig_dir / confusion_figure_name("val", suffix, name), dpi=150)
         plt.close(fig)
 
 
-def run_experiment(config=Experiment(), results_dir=None, figures_dir=None):
+def run_experiment(config=Experiment(), results_dir=None, figures_dir=None, prepared=None,
+                   save_diagnostics=False):
+    """Train and save core results; optionally export per-row/error diagnostics."""
     results_dir = Path(results_dir or ROOT / "results")
     figures_dir = Path(figures_dir or ROOT / "figures")
     results_dir.mkdir(parents=True, exist_ok=True)
@@ -231,7 +324,8 @@ def run_experiment(config=Experiment(), results_dir=None, figures_dir=None):
     print(counts.to_string(), "\nSplit audit:", audit, flush=True)
     started = time.perf_counter()
     with threadpool_limits(limits=1):
-        pipeline, history, best_epoch = fit_epochs(X_train, y_train, X_val, y_val, config)
+        pipeline, history, best_epoch = fit_epochs(X_train, y_train, X_val, y_val, config,
+                                                  prepared=prepared)
         train_p, val_p = pipeline.predict_proba(X_train), pipeline.predict_proba(X_val)
     elapsed = time.perf_counter() - started
     classes = np.arange(len(names))
@@ -264,11 +358,12 @@ def run_experiment(config=Experiment(), results_dir=None, figures_dir=None):
         for i in classes for j in classes if i != j and cm[i, j] > 0
     ], columns=["true", "predicted", "count", "share_of_true_class"]).sort_values(
         "count", ascending=False)
-    confusions.to_csv(results_dir / f"{config.name}_confusions.csv", index=False)
-    pd.DataFrame({"row_id": ids[1], "true": cat_val,
-                  "predicted": encoder.inverse_transform(pred),
-                  **{f"p_{name}": val_p[:, i] for i, name in enumerate(names)}}).to_csv(
-                      results_dir / f"{config.name}_predictions.csv", index=False)
+    if save_diagnostics:
+        confusions.to_csv(results_dir / f"{config.name}_confusions.csv", index=False)
+        pd.DataFrame({"row_id": ids[1], "true": cat_val,
+                      "predicted": encoder.inverse_transform(pred),
+                      **{f"p_{name}": val_p[:, i] for i, name in enumerate(names)}}).to_csv(
+                          results_dir / f"{config.name}_predictions.csv", index=False)
     model_dir = DATA / "models"
     model_dir.mkdir(parents=True, exist_ok=True)
     joblib.dump({"pipeline": pipeline, "target_encoder": encoder, "config": asdict(config)},
@@ -282,7 +377,17 @@ def run_experiment(config=Experiment(), results_dir=None, figures_dir=None):
                 "split_sha256": {s: hashlib.sha256((DATA / "processed" / f"{s}.csv").read_bytes()).hexdigest()
                                   for s in ["train", "val"]},
                 "versions": {"python": platform.python_version(), "sklearn": sklearn.__version__,
-                             "numpy": np.__version__, "pandas": pd.__version__}}
+                             "numpy": np.__version__, "pandas": pd.__version__},
+                "training_record": {"actual_epochs_trained": len(history),
+                    "selected_checkpoint_epoch": best_epoch,
+                    "validation_metrics_unweighted": True},
+                "checkpoint_sha256": hashlib.sha256((model_dir / f"{config.name}.joblib").read_bytes()).hexdigest(),
+                "history_sha256": hashlib.sha256((results_dir / f"{config.name}_history.csv").read_bytes()).hexdigest()}
+    if getattr(config, "weight_beta", None) is not None:
+        metadata["weight_definition"] = "(N / (K * training_class_count)) ** beta; normalize training sample weights to mean 1"
+        metadata["training_record"].update(
+            weight_beta=config.weight_beta,
+            computed_mean_training_sample_weight=float(training_sample_weights(y_train, config.weight_beta).mean()))
     (results_dir / f"{config.name}_metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     save_figures(history, best_epoch, cm, normalized, names, figures_dir, config.name)
     print("\nSelected checkpoint:", json.dumps(row, indent=2))
@@ -291,19 +396,37 @@ def run_experiment(config=Experiment(), results_dir=None, figures_dir=None):
     return pipeline, encoder, pd.DataFrame([row]), history
 
 
+
+def load_final_model():
+    """Load the retained local pipeline and target encoder."""
+    return joblib.load(DATA / "models" / f"{FINAL_CONFIG.name}.joblib")
+
+
+def train_final():
+    """Fresh training on saved train/val splits; replaces this run's artifacts."""
+    result = run_experiment(FINAL_CONFIG)
+    pipeline, encoder, summary, history = result
+    assert len(history) == FINAL_CONFIG.epochs
+    results = ROOT / "results"
+    counts = pd.read_csv(results / f"{FINAL_CONFIG.name}_counts.csv")
+    raw = (counts.train.sum() / (len(counts) * counts.train)) ** FINAL_CONFIG.weight_beta
+    normalizer = np.average(raw, weights=counts.train)
+    counts.assign(beta=FINAL_CONFIG.weight_beta, normalized_class_weight=raw / normalizer)[
+        ["category", "train", "beta", "normalized_class_weight"]
+    ].rename(columns={"train": "training_count"}).to_csv(
+        results / f"{FINAL_CONFIG.name}_weights.csv", index=False)
+    return result
+
+
 def main():
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--layers", type=int, nargs="+", default=[64])
-    p.add_argument("--transformation", choices=["none", "pca95", "ratios"], default="none")
-    p.add_argument("--alpha", type=float, default=0.001)
-    p.add_argument("--seed", type=int, default=RANDOM_STATE)
-    p.add_argument("--epochs", type=int, default=150)
-    p.add_argument("--batch-size", type=int, default=200)
-    p.add_argument("--learning-rate", type=float, default=0.001)
-    p.add_argument("--balanced", action="store_true")
-    args = vars(p.parse_args())
-    args["layers"] = tuple(args["layers"])
-    run_experiment(Experiment(**args))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--retrain", action="store_true",
+                        help="Train fresh and replace the chosen run's artifacts")
+    args = parser.parse_args()
+    if args.retrain:
+        train_final()
+    else:
+        print(pd.read_csv(ROOT / "results" / f"{FINAL_CONFIG.name}.csv").T.to_string(header=False))
 
 
 if __name__ == "__main__":

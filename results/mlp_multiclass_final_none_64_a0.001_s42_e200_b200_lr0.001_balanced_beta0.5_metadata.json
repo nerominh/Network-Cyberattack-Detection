@@ -6,10 +6,11 @@
     "transformation": "none",
     "alpha": 0.001,
     "seed": 42,
-    "epochs": 150,
+    "epochs": 200,
     "batch_size": 200,
     "learning_rate": 0.001,
-    "balanced": false
+    "balanced": true,
+    "weight_beta": 0.5
   },
   "target": "attack_cat",
   "class_mapping": {
@@ -95,5 +96,16 @@
     "sklearn": "1.9.1",
     "numpy": "2.5.5",
     "pandas": "3.1.1"
-  }
+  },
+  "training_record": {
+    "actual_epochs_trained": 200,
+    "selected_checkpoint_epoch": 167,
+    "fresh_model_verified": true,
+    "weight_beta": 0.5,
+    "computed_mean_training_sample_weight": 1.0,
+    "validation_metrics_unweighted": true
+  },
+  "weight_definition": "(N / (K * training_class_count)) ** beta; normalize training sample weights to mean 1",
+  "checkpoint_sha256": "20db0142d818669388336be510687f7a45efba115509255f870ff72263c8bd51",
+  "history_sha256": "29dca7f7de06371f5096f40f70bd0287150690ab68f0f44a5a80cd067a819ee5"
 }
