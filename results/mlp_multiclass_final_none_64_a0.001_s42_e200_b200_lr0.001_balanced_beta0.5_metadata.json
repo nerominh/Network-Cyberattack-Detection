@@ -1,0 +1,215 @@
+{
+  "config": {
+    "layers": [
+      64
+    ],
+    "transformation": "none",
+    "alpha": 0.001,
+    "seed": 42,
+    "epochs": 200,
+    "batch_size": 200,
+    "learning_rate": 0.001,
+    "balanced": true,
+    "weight_beta": 0.5
+  },
+  "target": "attack_cat",
+  "class_mapping": {
+    "0": "Analysis",
+    "1": "Backdoor",
+    "2": "DoS",
+    "3": "Exploits",
+    "4": "Fuzzers",
+    "5": "Generic",
+    "6": "Normal",
+    "7": "Reconnaissance",
+    "8": "Shellcode",
+    "9": "Worms"
+  },
+  "split_audit": {
+    "train_duplicate_feature_rows": 699,
+    "val_duplicate_feature_rows": 52,
+    "shared_feature_vectors": 286,
+    "train_rows_with_shared_features": 450,
+    "val_rows_with_shared_features": 321,
+    "shared_vectors_with_multiple_categories": 286,
+    "all_vectors_with_multiple_categories": 690
+  },
+  "excluded_columns": [
+    "id",
+    "label",
+    "attack_cat",
+    "is_ftp_login"
+  ],
+  "input_columns": [
+    "dur",
+    "proto",
+    "service",
+    "state",
+    "spkts",
+    "dpkts",
+    "sbytes",
+    "dbytes",
+    "rate",
+    "sttl",
+    "dttl",
+    "sload",
+    "dload",
+    "sloss",
+    "dloss",
+    "sinpkt",
+    "dinpkt",
+    "sjit",
+    "djit",
+    "swin",
+    "stcpb",
+    "dtcpb",
+    "dwin",
+    "tcprtt",
+    "synack",
+    "ackdat",
+    "smean",
+    "dmean",
+    "trans_depth",
+    "response_body_len",
+    "ct_srv_src",
+    "ct_state_ttl",
+    "ct_dst_ltm",
+    "ct_src_dport_ltm",
+    "ct_dst_sport_ltm",
+    "ct_dst_src_ltm",
+    "ct_ftp_cmd",
+    "ct_flw_http_mthd",
+    "ct_src_ltm",
+    "ct_srv_dst",
+    "is_sm_ips_ports"
+  ],
+  "test_loaded": false,
+  "selection": "earliest maximum validation macro-F1 over fixed epoch budget",
+  "loss": "softmax cross-entropy; L2 during training, curves exclude L2",
+  "preprocessing_caveat": "Fixed category/skew decisions came from EDA on the full original training file, including validation rows; no new transformation is fitted on validation.",
+  "split_sha256": {
+    "train": "2194ca9b82c1c4413212d6a50a7a0f249df11c46a0463f1c6588505c66495458",
+    "val": "4200f755ce76db4fe6a75e223d0e127813a8ef927bb1ddfb078d0afee43f86b8"
+  },
+  "versions": {
+    "python": "3.14.7",
+    "sklearn": "1.9.1",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1"
+  },
+  "training_record": {
+    "actual_epochs_trained": 200,
+    "selected_checkpoint_epoch": 167,
+    "fresh_model_verified": true,
+    "weight_beta": 0.5,
+    "computed_mean_training_sample_weight": 1.0,
+    "validation_metrics_unweighted": true
+  },
+  "weight_definition": "(N / (K * training_class_count)) ** beta; normalize training sample weights to mean 1",
+  "checkpoint_sha256": "20db0142d818669388336be510687f7a45efba115509255f870ff72263c8bd51",
+  "history_sha256": "29dca7f7de06371f5096f40f70bd0287150690ab68f0f44a5a80cd067a819ee5",
+  "history_sha256_definition": "SHA-256 of reconstructed history.reset_index().to_csv(index=False), UTF-8",
+  "artifacts": {
+    "summary": "mlp_multiclass_final_none_64_a0.001_s42_e200_b200_lr0.001_balanced_beta0.5_summary.csv",
+    "details": "mlp_multiclass_final_none_64_a0.001_s42_e200_b200_lr0.001_balanced_beta0.5_details.csv"
+  },
+  "details_sha256": "e50c80bff4e1178447655523c1ed359a6c1104c10adeca46d742bf9fea6a6d1d",
+  "csv_consolidation": {
+    "schema": "run_id,table,row,column,value; table-specific row/column keys; numeric values round-trip without loss",
+    "source_sha256": {
+      "mlp_multiclass_final_none_64_a0.001_s42_e200_b200_lr0.001_balanced_beta0.5.csv": "99d36119dec7d6b74b6b3cb338fecae8cfc84b9ab31c502254967faded749314",
+      "mlp_multiclass_final_none_64_a0.001_s42_e200_b200_lr0.001_balanced_beta0.5_history.csv": "29dca7f7de06371f5096f40f70bd0287150690ab68f0f44a5a80cd067a819ee5",
+      "mlp_multiclass_final_none_64_a0.001_s42_e200_b200_lr0.001_balanced_beta0.5_counts.csv": "ef39f3ca6f78c082a64dee2a44dbef187755a63b61da7ac0b4fcb3e67b88d28f",
+      "mlp_multiclass_final_none_64_a0.001_s42_e200_b200_lr0.001_balanced_beta0.5_weights.csv": "1b3411320ecf2d4fc7ec5604a7829f719e8e94dd4e81d085a016493ec6e423d9",
+      "mlp_multiclass_final_none_64_a0.001_s42_e200_b200_lr0.001_balanced_beta0.5_train_report.csv": "e82ac5c2ddf3e04a895d3e4471e5e449b62dc61c4b5586d81665ebabc198c223",
+      "mlp_multiclass_final_none_64_a0.001_s42_e200_b200_lr0.001_balanced_beta0.5_val_report.csv": "bfc782570cc2bf690f9a9c1fb931ee67459e728a136d483266c8b596b2b441ee",
+      "mlp_multiclass_final_none_64_a0.001_s42_e200_b200_lr0.001_balanced_beta0.5_confusion_raw.csv": "b6dcca211bc4992dbd8e2e4474a4e9a8bf5c9a2a19ae6bbcad1a3131ee7683de",
+      "mlp_multiclass_final_none_64_a0.001_s42_e200_b200_lr0.001_balanced_beta0.5_confusion_normalized.csv": "1ff5587038e5114e07576eca99210703365b5dcb4e773af288a1567b2e5428bf"
+    },
+    "tables": {
+      "history": {
+        "rows": 200,
+        "columns": [
+          "train_loss",
+          "train_accuracy",
+          "train_macro_f1",
+          "train_weighted_f1",
+          "val_loss",
+          "val_accuracy",
+          "val_macro_f1",
+          "val_weighted_f1"
+        ],
+        "index": "epoch"
+      },
+      "counts": {
+        "rows": 10,
+        "columns": [
+          "train",
+          "val"
+        ],
+        "index": "category"
+      },
+      "weights": {
+        "rows": 10,
+        "columns": [
+          "training_count",
+          "beta",
+          "normalized_class_weight"
+        ],
+        "index": "category"
+      },
+      "train_report": {
+        "rows": 12,
+        "columns": [
+          "precision",
+          "recall",
+          "f1-score",
+          "support"
+        ],
+        "index": "category"
+      },
+      "val_report": {
+        "rows": 12,
+        "columns": [
+          "precision",
+          "recall",
+          "f1-score",
+          "support"
+        ],
+        "index": "category"
+      },
+      "confusion_raw": {
+        "rows": 10,
+        "columns": [
+          "Analysis",
+          "Backdoor",
+          "DoS",
+          "Exploits",
+          "Fuzzers",
+          "Generic",
+          "Normal",
+          "Reconnaissance",
+          "Shellcode",
+          "Worms"
+        ],
+        "index": "true"
+      },
+      "confusion_normalized": {
+        "rows": 10,
+        "columns": [
+          "Analysis",
+          "Backdoor",
+          "DoS",
+          "Exploits",
+          "Fuzzers",
+          "Generic",
+          "Normal",
+          "Reconnaissance",
+          "Shellcode",
+          "Worms"
+        ],
+        "index": "true"
+      }
+    }
+  }
+}
