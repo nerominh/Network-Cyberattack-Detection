@@ -5,7 +5,7 @@ figures/report_sweeps_f1.png     : train vs validation F1 against the regulariza
 figures/report_sweeps_errors.png : validation false alarms and missed attacks against the
                                    regularization value, same layout
 
-Run from the repo root:  python scripts/make_report_figures.py
+Run from the repo root:  python src/make_report_figures.py
 """
 from pathlib import Path
 
