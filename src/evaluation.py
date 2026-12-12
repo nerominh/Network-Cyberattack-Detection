@@ -1,8 +1,5 @@
-"""Shared evaluation for the 72 models, so both partners log results in the same format.
+#Shared evaluation for the 72 models, so both of us log results in the same format.
 
-    import sys; sys.path.append("..")
-    from src.evaluation import evaluate, plot_sweep, attack_recall, RESULTS
-"""
 import time
 import warnings
 from pathlib import Path
@@ -43,7 +40,7 @@ def evaluate(pipeline, model, transformation, param, value, X_train, y_train, X_
 
 
 def plot_sweep(results, title, save_to=None):
-    """Left: train (dashed) vs validation (solid) F1. Right: validation precision, recall and FPR."""
+    """Two panels, train (dashed) vs validation (solid) F1 on the left and validation precision, recall and FPR on the right."""
     param = results["param"].iloc[0]
     direction = "larger = stronger regularization" if param == "alpha" else "smaller = stronger regularization"
 
@@ -65,7 +62,7 @@ def plot_sweep(results, title, save_to=None):
 
 
 def attack_recall(y_true, y_pred, attack_cat):
-    """For each attack type: how many rows, how many the model caught and missed, and the recall."""
+    """For each attack type, count the rows, how many the model caught and missed, and the recall."""
     df = pd.DataFrame({"type": attack_cat.values, "true": y_true.values, "pred": y_pred})
     attacks = df[df["true"] == 1]
     out = attacks.groupby("type").agg(rows=("pred", "size"), caught=("pred", "sum"))

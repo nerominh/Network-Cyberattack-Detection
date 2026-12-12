@@ -24,8 +24,8 @@ def main():
         for name in ("UNSW_NB15_training-set.csv", "UNSW_NB15_testing-set.csv"):
             kagglehub.dataset_download(DATASET, path=name, output_dir=str(staging))
 
-        # Validate both files before assigning canonical names. Kaggle's names
-        # are swapped relative to the partitions selected for this project.
+        # Check both files before naming them, because Kaggle's file names are
+        # swapped compared with the partitions we use in this project.
         sources = {}
         schema = None
         for path in staging.rglob("*.csv"):

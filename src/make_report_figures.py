@@ -1,12 +1,10 @@
-"""Build the two summary figures of the 72-model grid from results/all_72_results.csv.
+# Draw the two summary figures of the 72-model grid from results/all_72_results.csv.
 
-figures/report_sweeps_f1.png     : train vs validation F1 against the regularization value,
-                                   one panel per model x transformation (best validation F1 circled)
-figures/report_sweeps_errors.png : validation false alarms and missed attacks against the
-                                   regularization value, same layout
+# figures/report_sweeps_f1.png shows train vs validation F1 against the regularization value,
+# with one panel per model x transformation and the best validation F1 circled.
+# figures/report_sweeps_errors.png shows the validation false alarms and missed attacks against
+# the regularization value, with the same layout.
 
-Run from the repo root:  python src/make_report_figures.py
-"""
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -68,7 +66,7 @@ def f1_cell(ax, d):
                 xytext=(0, 9 if above else -13), ha="center", fontsize=7.5)
 
 
-N_NORMAL, N_ATTACK = 2890, 3110  # validation set
+N_NORMAL, N_ATTACK = 2890, 3110  # class counts in the validation set
 
 
 def err_cell(ax, d):

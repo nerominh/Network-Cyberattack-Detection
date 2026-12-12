@@ -1,9 +1,5 @@
-"""Reproducible attack_cat experiments; existing binary modules are unchanged.
+#Reproducible attack_cat experiments for the multiclass MLP (the binary modules are left as they are)
 
-Show saved results: .venv/bin/python -m src.multiclass
-Explicitly retrain the selected run: .venv/bin/python -m src.multiclass --retrain
-Only saved train/val splits are read. The test set is never loaded here.
-"""
 import argparse
 from copy import deepcopy
 from dataclasses import asdict, dataclass
@@ -101,7 +97,7 @@ TABLE_INDEX = {
 
 
 def save_result_tables(summary, tables, results_dir, run_id):
-    """Save one run summary and lossless, long-format numeric/detail tables."""
+    """Save one summary row for the run and all the detail tables in a lossless long format."""
     results_dir = Path(results_dir)
     results_dir.mkdir(parents=True, exist_ok=True)
     summary = summary.copy()
@@ -112,7 +108,7 @@ def save_result_tables(summary, tables, results_dir, run_id):
             raise ValueError(f"Invalid result table: {name}")
         for row in table.index:
             for column in table.columns:
-                # Access the column directly: iterrows can coerce integer values to float.
+                # Read the column directly, since iterrows can turn integers into floats.
                 records.append((run_id, name, str(row), str(column), str(table.at[row, column])))
     details = pd.DataFrame(records, columns=["run_id", "table", "row", "column", "value"])
     summary_path = results_dir / f"{run_id}_summary.csv"
@@ -123,7 +119,7 @@ def save_result_tables(summary, tables, results_dir, run_id):
 
 
 def load_results(config=FINAL_CONFIG, results_dir=None):
-    """Load the two CSVs and reject mixed or duplicate run/table records."""
+    """Load the two CSVs, and refuse files that mix runs or repeat a table."""
     results_dir = Path(results_dir or ROOT / "results")
     summary = pd.read_csv(results_dir / f"{config.name}_summary.csv", float_precision="round_trip")
     details = pd.read_csv(results_dir / f"{config.name}_details.csv", dtype=str, keep_default_na=False)
@@ -135,7 +131,7 @@ def load_results(config=FINAL_CONFIG, results_dir=None):
 
 
 def result_table(details, name):
-    """Reconstruct an original wide table, retaining row/column order and precision."""
+    """Rebuild one of the original wide tables, keeping its row/column order and precision."""
     if name not in TABLE_INDEX:
         raise ValueError(f"Unknown result table: {name}")
     cells = details.loc[details.table == name]
@@ -147,14 +143,13 @@ def result_table(details, name):
     wide = cells.pivot(index="row", columns="column", values="value").reindex(index=rows, columns=columns)
     wide.index.name = TABLE_INDEX[name] or "row"
     wide.columns.name = None
-    # Use the round-trip CSV parser for exact reconstruction of stored floats.
+    # The round-trip parser reads the stored floats back exactly.
     reconstructed = pd.read_csv(StringIO(wide.to_csv()), index_col=0, float_precision="round_trip")
     reconstructed.index.name = TABLE_INDEX[name]
     return reconstructed
 
-
 def confusion_figure_name(split, kind, run_name=None):
-    """Short stable names for the selected run; unique names for other experiments."""
+    """Short, stable file names for the selected run, and unique names for every other experiment."""
     split_names = {"train": "training", "val": "validation"}
     if split not in split_names or kind not in ("raw", "normalized"):
         raise ValueError("Expected train/val and raw/normalized")
@@ -165,7 +160,7 @@ def confusion_figure_name(split, kind, run_name=None):
 
 
 def validate_data(X, binary, target):
-    """Reject alignment errors, extra predictors (including targets), and invalid labels."""
+    """Stop if the rows don't line up, if there are extra predictors (targets included) or if a label is invalid."""
     expected = set(CAT_COLS + LOG_COLS + SCALE_COLS)
     if set(X.columns) != expected or X.columns.duplicated().any():
         raise ValueError("Predictors must be exactly the 41 shared, non-target columns")
@@ -184,7 +179,7 @@ def validate_data(X, binary, target):
 
 
 def response_features(X):
-    """Derive three interpretable response measurements before scaling."""
+    """Add three easy-to-read features about the response, before scaling."""
     return np.column_stack([
         X.dbytes / (X.sbytes + X.dbytes + 1),
         X.dpkts / (X.spkts + X.dpkts + 1),
@@ -197,7 +192,7 @@ def build_features(transformation):
     if transformation == "none":
         return base
     if transformation == "pca95":
-        # PCA sees all 73 processed columns; exploratory alternative, not the baseline.
+        # PCA sees all 73 processed columns (this was only explored, it is not the baseline).
         return make_pipeline(base, PCA(n_components=0.95, svd_solver="full"))
     if transformation == "ratios":
         return FeatureUnion([
@@ -208,7 +203,7 @@ def build_features(transformation):
 
 
 def split_audit(X_train, cat_train, X_val, cat_val):
-    """Audit input overlap separately from labels. No test data is read."""
+    """Check how many inputs overlap between the splits, ignoring the labels. No test data is read."""
     both = pd.concat([X_train, X_val], ignore_index=True)
     hashes = pd.util.hash_pandas_object(both, index=False)
     a, b = hashes.iloc[:len(X_train)], hashes.iloc[len(X_train):]
@@ -238,7 +233,7 @@ def score(y, probabilities, classes):
 
 
 def training_sample_weights(y, beta):
-    """Training-only inverse-frequency weights, normalized across samples."""
+    """Class weights from the training counts only (rarer classes weigh more), normalized over the samples."""
     y = np.asarray(y)
     if (y.ndim != 1 or not len(y) or not np.issubdtype(y.dtype, np.integer)
             or not np.isfinite(beta) or beta < 0):
@@ -253,7 +248,7 @@ def training_sample_weights(y, beta):
 
 @dataclass(frozen=True)
 class PreparedFeatures:
-    """Checked, training-fitted matrices for repeated identical representations."""
+    """Checked feature matrices, fitted on training, so the same representation can be reused."""
     transformation: str
     features: object
     train_frame: pd.DataFrame
@@ -263,7 +258,7 @@ class PreparedFeatures:
 
 
 def prepare_features(X_train, X_val, transformation="none"):
-    """All current feature transformations are unsupervised; fit on train only."""
+    """Every feature transformation here is unsupervised, and each one is fitted on train only."""
     features = build_features(transformation)
     A = features.fit_transform(X_train)
     B = features.transform(X_val)
@@ -357,7 +352,7 @@ def save_figures(history, best_epoch, cm, normalized, names, fig_dir, name):
 
 def run_experiment(config=Experiment(), results_dir=None, figures_dir=None, prepared=None,
                    save_diagnostics=False):
-    """Train and save core results; optionally export per-row/error diagnostics."""
+    """Train and save the main results, and optionally export per-row and error diagnostics."""
     results_dir = Path(results_dir or ROOT / "results")
     figures_dir = Path(figures_dir or ROOT / "figures")
     results_dir.mkdir(parents=True, exist_ok=True)
@@ -402,7 +397,7 @@ def run_experiment(config=Experiment(), results_dir=None, figures_dir=None, prep
     for split, target, probabilities in [("train", y_train, train_p), ("val", y_val, val_p)]:
         report_dict = classification_report(target, probabilities.argmax(axis=1),
                     labels=classes, target_names=names, output_dict=True, zero_division=0)
-        report_dict.pop("accuracy", None)  # Overall accuracy is in the summary, not a class row.
+        report_dict.pop("accuracy", None)  # Overall accuracy goes in the summary, not in a class row.
         report = pd.DataFrame(report_dict).T
         report.index.name = "category"
         tables[f"{split}_report"] = report
@@ -467,12 +462,12 @@ def run_experiment(config=Experiment(), results_dir=None, figures_dir=None, prep
 
 
 def load_final_model():
-    """Load the retained local pipeline and target encoder."""
+    """Load the saved local pipeline and target encoder."""
     return joblib.load(DATA / "models" / f"{FINAL_CONFIG.name}.joblib")
 
 
 def train_final():
-    """Fresh training on saved train/val splits; replaces this run's artifacts."""
+    """Train from scratch on the saved train/val splits (this replaces the run's saved files)."""
     result = run_experiment(FINAL_CONFIG)
     pipeline, encoder, summary, history = result
     assert len(history) == FINAL_CONFIG.epochs

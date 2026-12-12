@@ -1,9 +1,7 @@
-"""Shared preprocessing for UNSW-NB15
+# Shared preprocessing for UNSW-NB15
 
-All decisions come from notebook/eda.ipynb, import it with:
-    import sys; sys.path.append("..")
-    from src.preprocessing import build_preprocessor, load_split
-"""
+# All the decisions come from notebook/eda_preprocessing_data.ipynb
+
 from pathlib import Path
 
 import numpy as np
@@ -15,10 +13,10 @@ from sklearn.preprocessing import FunctionTransformer, OneHotEncoder, StandardSc
 RANDOM_STATE = 42
 DATA = Path(__file__).resolve().parents[1] / "data"
 
-# Not inputs: id is a row number, label/attack_cat are targets, is_ftp_login is a copy of ct_ftp_cmd
+# Not inputs, since id is a row number, label/attack_cat are targets and is_ftp_login is a copy of ct_ftp_cmd
 NOT_FEATURES = ["id", "label", "attack_cat", "is_ftp_login"]
 
-# Categorical: keep the common values, everything else becomes "other"
+# For the categorical columns we keep the common values, and everything else becomes "other"
 TOP_PROTO = ["tcp", "udp", "unas", "ospf", "arp", "sctp", "any", "gre", "rsvp", "ipv6",
              "sun-nd", "swipe", "sep", "mobile", "pim"]
 SERVICES = ["-", "http", "dns", "smtp", "ftp-data", "ftp", "ssh", "pop3", "snmp", "ssl",
@@ -26,13 +24,13 @@ SERVICES = ["-", "http", "dns", "smtp", "ftp-data", "ftp", "ssh", "pop3", "snmp"
 KEEP_STATE = ["FIN", "INT", "CON", "REQ", "RST"]
 CAT_COLS = ["proto", "service", "state"]
 
-# Numeric: heavily skewed (skew > 1) and never negative ---> log1p, then scale
+# Numeric columns that are heavily skewed (skew > 1) and never negative ---> log1p, then scale
 LOG_COLS = ["dur", "spkts", "dpkts", "sbytes", "dbytes", "rate", "sload", "dload", "sloss", "dloss",
             "sinpkt", "dinpkt", "sjit", "djit", "tcprtt", "synack", "ackdat", "smean", "dmean",
             "trans_depth", "response_body_len", "ct_srv_src", "ct_state_ttl", "ct_dst_ltm",
             "ct_src_dport_ltm", "ct_dst_sport_ltm", "ct_dst_src_ltm", "ct_ftp_cmd",
             "ct_flw_http_mthd", "ct_src_ltm", "ct_srv_dst"]
-# Numeric: not skewed (or a 0/1 flag) ---> only scale
+# Numeric columns that are not skewed (or are a 0/1 flag) ---> only scale
 SCALE_COLS = ["sttl", "dttl", "swin", "dwin", "stcpb", "dtcpb", "is_sm_ips_ports"]
 
 
@@ -45,7 +43,7 @@ def group_rare(X):
 
 
 def build_preprocessor():
-    # Turn the raw columns into 73 numeric features: 35 one-hot + 31 log1p-scaled + 7 scaled
+    # Turn the raw columns into 73 numeric features (35 one-hot + 31 log1p-scaled + 7 scaled)
     categorical = make_pipeline(
         FunctionTransformer(group_rare, feature_names_out="one-to-one"),
         OneHotEncoder(categories=[TOP_PROTO + ["other"], SERVICES, KEEP_STATE + ["other"]],
