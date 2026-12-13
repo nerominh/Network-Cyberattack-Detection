@@ -9,6 +9,7 @@ import pandas as pd
 from sklearn.exceptions import ConvergenceWarning
 from sklearn.metrics import confusion_matrix, f1_score, precision_score, recall_score
 
+# Every notebook saves its results CSVs here
 RESULTS = Path(__file__).resolve().parents[1] / "results"
 
 
@@ -24,8 +25,9 @@ def scores(y_true, y_pred, prefix):
 
 
 def evaluate(pipeline, model, transformation, param, value, X_train, y_train, X_val, y_val):
-    """Fit one pipeline on train, score it on train and validation, return one results row."""
+    # Fit one pipeline on train, score it on train and validation, and return one results row
     with warnings.catch_warnings(record=True) as caught:
+        # Record convergence warnings instead of printing them, so we can note which models did not converge
         warnings.simplefilter("always", ConvergenceWarning)
         start = time.perf_counter()
         pipeline.fit(X_train, y_train)
@@ -40,7 +42,7 @@ def evaluate(pipeline, model, transformation, param, value, X_train, y_train, X_
 
 
 def plot_sweep(results, title, save_to=None):
-    """Two panels, train (dashed) vs validation (solid) F1 on the left and validation precision, recall and FPR on the right."""
+    # Two panels, train (dashed) vs validation (solid) F1 on the left and validation precision, recall and FPR on the right
     param = results["param"].iloc[0]
     direction = "larger = stronger regularization" if param == "alpha" else "smaller = stronger regularization"
 
@@ -62,9 +64,9 @@ def plot_sweep(results, title, save_to=None):
 
 
 def attack_recall(y_true, y_pred, attack_cat):
-    """For each attack type, count the rows, how many the model caught and missed, and the recall."""
+    # For each attack type, count the rows, how many the model caught and missed, and the recall
     df = pd.DataFrame({"type": attack_cat.values, "true": y_true.values, "pred": y_pred})
-    attacks = df[df["true"] == 1]
+    attacks = df[df["true"] == 1]  # only the attack rows, Normal has no recall here
     out = attacks.groupby("type").agg(rows=("pred", "size"), caught=("pred", "sum"))
     out["missed"] = out["rows"] - out["caught"]
     out["recall"] = (out["caught"] / out["rows"]).round(3)
